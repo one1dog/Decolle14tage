@@ -8,10 +8,13 @@ const state = {
   cadences: [],
   stopTypes: [],
   orders: [],
+  operators: [],
+  producedByOrder: {},
   selectedArticle: null,
   selectedMachine: null,
   selectedCadence: 0,
-  selectedOrder: null
+  selectedOrder: null,
+  stopsDraft: []
 };
 
 function headers(prefer = "return=representation") {
@@ -54,27 +57,49 @@ async function sbPost(table, payload) {
   return res.json();
 }
 
-async function ensureOperator(operatorRef) {
-  const cleanRef = (operatorRef || "").trim() || "OP-001";
-  const existing = await sbGet(`operators?employee_ref=eq.${encodeURIComponent(cleanRef)}&select=id,employee_ref,operator_name`);
-  if (existing.length > 0) return existing[0].id;
-
-  const created = await sbPost("operators", {
-    operator_name: `Opérateur ${cleanRef}`,
-    employee_ref: cleanRef,
-    active: 1
+async function sbPatch(table, filterQuery, payload) {
+  if (!AppConfig.isConfigured()) {
+    throw new Error("يرجى ضبط إعدادات الاتصال أولاً.");
+  }
+  const res = await fetch(`${AppConfig.url}/rest/v1/${table}?${filterQuery}`, {
+    method: "PATCH",
+    headers: headers(),
+    body: JSON.stringify(payload)
   });
-  return created[0].id;
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`خطأ في التعديل في ${table} (${res.status}): ${errText}`);
+  }
+  return res.json();
 }
 
-export async function loadInitialData() {
-  const [teams, articles, machines, cadences, stopTypes, orders] = await Promise.all([
+function computeProducedByOrder(sessions, records) {
+  const sessionToOrder = {};
+  sessions.forEach(s => {
+    sessionToOrder[s.id] = Number(s.order_id);
+  });
+
+  const totals = {};
+  records.forEach(r => {
+    const orderId = sessionToOrder[r.session_id];
+    if (!orderId) return;
+    const qty = Number(r.produced_quantity ?? r.good_quantity ?? 0);
+    totals[orderId] = (totals[orderId] || 0) + qty;
+  });
+  return totals;
+}
+
+export async function loadInitialData(keepArticleId = null) {
+  const [teams, articles, machines, cadences, stopTypes, orders, operators, sessions, records] = await Promise.all([
     sbGet("teams?select=*&order=id.asc"),
     sbGet("articles?select=*&order=article_ref.asc"),
     sbGet("machines?select=*&order=machine_ref.asc"),
     sbGet("cadence_import?select=*"),
     sbGet("stop_types?select=*&order=id.asc"),
-    sbGet("production_orders?select=*&order=id.desc")
+    sbGet("production_orders?select=*&order=id.desc"),
+    sbGet("operators?select=*&order=operator_name.asc"),
+    sbGet("work_sessions?select=id,order_id"),
+    sbGet("production_records?select=session_id,produced_quantity,good_quantity")
   ]);
 
   state.teams = teams;
@@ -83,14 +108,21 @@ export async function loadInitialData() {
   state.cadences = cadences;
   state.stopTypes = stopTypes;
   state.orders = orders;
+  state.operators = operators;
+  state.producedByOrder = computeProducedByOrder(sessions, records);
 
-  renderSelects();
+  renderSelects(keepArticleId);
+  if (state.stopsDraft.length === 0) {
+    addStopRow();
+  }
 }
 
-function renderSelects() {
+function renderSelects(keepArticleId = null) {
   const teamSelect = document.getElementById("teamSelect");
   const articleSelect = document.getElementById("articleSelect");
-  const stopSelect = document.getElementById("stopTypeSelect");
+  const operatorSelect = document.getElementById("operatorSelect");
+
+  const prevOp = operatorSelect.value;
 
   teamSelect.innerHTML = state.teams.map(t =>
     `<option value="${t.id}">${t.team_name} (${t.start_time.slice(0, 5)} - ${t.end_time.slice(0, 5)})</option>`
@@ -100,31 +132,153 @@ function renderSelects() {
     `<option value="${a.id}">${a.article_ref}${a.description ? " - " + a.description : ""}</option>`
   ).join("");
 
-  stopSelect.innerHTML = `<option value="">لا يوجد توقف</option>` + state.stopTypes.map(s =>
+  operatorSelect.innerHTML = `<option value="">-- اختر المشغل --</option>` + state.operators.map(op =>
+    `<option value="${op.id}">${op.operator_name}${op.employee_ref ? " (" + op.employee_ref + ")" : ""}</option>`
+  ).join("");
+
+  if (prevOp) {
+    operatorSelect.value = prevOp;
+  }
+
+  if (keepArticleId) {
+    articleSelect.value = String(keepArticleId);
+    onArticleChange({ autoOpenModal: false });
+  }
+}
+
+export async function addOperatorToList(event) {
+  event.preventDefault();
+  try {
+    const name = document.getElementById("newOperatorNameInput").value.trim();
+    const ref = document.getElementById("newOperatorRefInput").value.trim() || null;
+
+    if (!name) {
+      throw new Error("يرجى إدخال اسم المشغل.");
+    }
+
+    const created = await sbPost("operators", {
+      operator_name: name,
+      employee_ref: ref,
+      active: 1
+    });
+
+    const newOp = created[0];
+    state.operators = await sbGet("operators?select=*&order=operator_name.asc");
+    renderSelects(state.selectedArticle ? state.selectedArticle.id : null);
+    document.getElementById("operatorSelect").value = String(newOp.id);
+
+    document.getElementById("newOperatorNameInput").value = "";
+    document.getElementById("newOperatorRefInput").value = "";
+    bootstrap.Modal.getInstance(document.getElementById("addOperatorModal")).hide();
+    alert(`تمت إضافة المشغل (${newOp.operator_name}) إلى القائمة.`);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+export function addStopRow(stopTypeId = "", durationMinutes = "") {
+  const rowId = `stop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  state.stopsDraft.push({
+    id: rowId,
+    stop_type_id: stopTypeId ? String(stopTypeId) : "",
+    duration_minutes: durationMinutes !== "" ? String(durationMinutes) : ""
+  });
+  renderStopsList();
+  recalculatePreview();
+}
+
+export function removeStopRow(rowId) {
+  state.stopsDraft = state.stopsDraft.filter(item => item.id !== rowId);
+  if (state.stopsDraft.length === 0) {
+    addStopRow();
+    return;
+  }
+  renderStopsList();
+  recalculatePreview();
+}
+
+function renderStopsList() {
+  const container = document.getElementById("stopsContainer");
+  const optionsHtml = `<option value="">-- اختر نوع التوقف --</option>` + state.stopTypes.map(s =>
     `<option value="${s.id}" data-excluded="${s.excluded_from_planned_time}">${s.stop_name}</option>`
   ).join("");
+
+  container.innerHTML = state.stopsDraft.map((item, idx) => `
+    <div class="row g-2 align-items-center mb-2 stop-item" data-row-id="${item.id}">
+      <div class="col-md-6">
+        <select class="form-select stop-type-select" data-row-id="${item.id}">
+          ${optionsHtml}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <input type="number" min="0" step="1" class="form-control stop-duration-input"
+               data-row-id="${item.id}" placeholder="المدة (دقائق)" value="${item.duration_minutes}" />
+      </div>
+      <div class="col-md-2">
+        <button type="button" class="btn btn-outline-danger w-100 remove-stop-btn" data-row-id="${item.id}"
+                ${state.stopsDraft.length === 1 && idx === 0 ? "" : ""}>حذف</button>
+      </div>
+    </div>
+  `).join("");
+
+  container.querySelectorAll(".stop-type-select").forEach(sel => {
+    const rowId = sel.dataset.rowId;
+    const found = state.stopsDraft.find(d => d.id === rowId);
+    if (found) sel.value = found.stop_type_id;
+    sel.addEventListener("change", () => {
+      if (found) found.stop_type_id = sel.value;
+      recalculatePreview();
+    });
+  });
+
+  container.querySelectorAll(".stop-duration-input").forEach(inp => {
+    const rowId = inp.dataset.rowId;
+    const found = state.stopsDraft.find(d => d.id === rowId);
+    if (found) found.duration_minutes = inp.value;
+    inp.addEventListener("input", () => {
+      if (found) found.duration_minutes = inp.value;
+      recalculatePreview();
+    });
+  });
+
+  container.querySelectorAll(".remove-stop-btn").forEach(btn => {
+    btn.addEventListener("click", () => removeStopRow(btn.dataset.rowId));
+  });
+}
+
+function getActiveOrderForArticle(articleId, preferredOrderId = null) {
+  const candidates = state.orders.filter(o => Number(o.article_id) === Number(articleId));
+
+  if (preferredOrderId) {
+    const preferred = candidates.find(o => Number(o.id) === Number(preferredOrderId));
+    if (preferred && preferred.status === "open") {
+      const produced = state.producedByOrder[preferred.id] || 0;
+      if (produced < Number(preferred.target_quantity || 0)) {
+        return preferred;
+      }
+    }
+  }
+
+  // البحث عن أمر مفتوح ولم يكتمل هدفه بعد (الأقدم أولاً للحفاظ على استمراريته حتى يكتمل)
+  const openOrdersAsc = [...candidates]
+    .filter(o => o.status === "open")
+    .sort((a, b) => Number(a.id) - Number(b.id));
+
+  for (const ord of openOrdersAsc) {
+    const produced = state.producedByOrder[ord.id] || 0;
+    if (produced < Number(ord.target_quantity || 0)) {
+      return ord;
+    }
+  }
+
+  return null;
 }
 
 function updateOrderUI(preferredOrderId = null) {
   const articleId = state.selectedArticle ? Number(state.selectedArticle.id) : 0;
   const orderAlert = document.getElementById("orderAlert");
 
-// في دالة updateOrderUI داخل app.js:
-  state.selectedOrder = (preferredOrderId
-    ? state.orders.find(o => Number(o.id) === Number(preferredOrderId) && o.status === "open")
-    : null
-  ) || state.orders.find(
-    o => Number(o.article_id) === articleId && o.status === "open"
-  ) || null;
-
-
-  
- /* state.selectedOrder = (preferredOrderId
-    ? state.orders.find(o => Number(o.id) === Number(preferredOrderId))
-    : null
-  ) || state.orders.find(
-    o => Number(o.article_id) === articleId && o.status !== "completed" && o.status !== "closed"
-  ) || null;*/
+  state.selectedOrder = articleId ? getActiveOrderForArticle(articleId, preferredOrderId) : null;
 
   if (!articleId) {
     document.getElementById("orderDisplay").value = "";
@@ -133,50 +287,82 @@ function updateOrderUI(preferredOrderId = null) {
   }
 
   if (!state.selectedOrder) {
+    const latestOrder = state.orders.find(o => Number(o.article_id) === articleId);
+    const lastProduced = latestOrder ? (state.producedByOrder[latestOrder.id] || 0) : 0;
+    const lastTarget = latestOrder ? Number(latestOrder.target_quantity || 0) : 0;
+
     document.getElementById("orderDisplay").value = "لا يوجد أمر تصنيع نشط (OF)";
-    orderAlert.className = "alert alert-danger mt-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2";
+    orderAlert.className = "alert alert-warning mt-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2";
+    const msg = latestOrder && lastProduced >= lastTarget
+      ? `تم بلوغ هدف أمر التصنيع السابق (${lastProduced} / ${lastTarget}). يرجى إدخال أمر تصنيع جديد (OF).`
+      : `لا يوجد أمر تصنيع (OF) نشط لهذه القطعة. يرجى إنشاؤه وتحديد عدد القطع المطلوب بلوغها.`;
     orderAlert.innerHTML = `
-      <span>لا يوجد أمر تصنيع (OF) مسجل لهذه القطعة. يجب إنشاؤه وتحديد عدد القطع المطلوب بلوغها.</span>
-      <button type="button" id="openOrderModalBtn" class="btn btn-sm btn-danger">إنشاء أمر تصنيع (OF)</button>
+      <span>${msg}</span>
+      <button type="button" id="openOrderModalBtn" class="btn btn-sm btn-primary">إنشاء أمر تصنيع جديد (OF)</button>
     `;
     orderAlert.classList.remove("d-none");
-    document.getElementById("openOrderModalBtn").addEventListener("click", openCreateOrderModal);
+    document.getElementById("openOrderModalBtn").addEventListener("click", () => openCreateOrderModal(null));
   } else {
+    const produced = state.producedByOrder[state.selectedOrder.id] || 0;
+    const target = Number(state.selectedOrder.target_quantity || 0);
+    const remaining = Math.max(0, target - produced);
     const unitWeight = Number(state.selectedArticle?.raw_weight_g || 0);
-    const targetQty = Number(state.selectedOrder.target_quantity || 0);
-    const totalWeightKg = (targetQty * unitWeight) / 1000;
+    const remWeightKg = (remaining * unitWeight) / 1000;
+
     document.getElementById("orderDisplay").value =
-      `${state.selectedOrder.order_ref} | الهدف: ${targetQty} قطعة (${totalWeightKg.toFixed(2)} kg)`;
+      `${state.selectedOrder.order_ref} | الهدف: ${target} | المنتج: ${produced} | المتبقي: ${remaining} قطعة (${remWeightKg.toFixed(2)} kg)`;
     orderAlert.classList.add("d-none");
   }
 }
 
-export function openCreateOrderModal() {
+export function openCreateOrderModal(existingOrder = null) {
   if (!state.selectedArticle) {
     alert("يرجى اختيار القطعة أولاً.");
     return;
   }
-  const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+
+  const editingIdInput = document.getElementById("editingOrderIdInput");
+  const orderRefInput = document.getElementById("orderRefInput");
+  const targetQtyInput = document.getElementById("targetQtyInput");
+  const orderNotesInput = document.getElementById("orderNotesInput");
+  const warningBox = document.getElementById("orderTargetWarning");
+
+  warningBox.classList.add("d-none");
+  warningBox.textContent = "";
+
   document.getElementById("modalArticleLabel").value =
     `${state.selectedArticle.article_ref}${state.selectedArticle.description ? " - " + state.selectedArticle.description : ""}`;
-  document.getElementById("orderRefInput").value = `OF-${state.selectedArticle.article_ref}-${stamp}`;
-  document.getElementById("targetQtyInput").value = "";
-  document.getElementById("orderNotesInput").value = "";
 
-  const modal = new bootstrap.Modal(document.getElementById("createOrderModal"));
-  modal.show();
+  if (existingOrder) {
+    editingIdInput.value = String(existingOrder.id);
+    orderRefInput.value = existingOrder.order_ref;
+    orderRefInput.readOnly = true;
+    targetQtyInput.value = String(existingOrder.target_quantity || "");
+    orderNotesInput.value = existingOrder.notes || "";
+  } else {
+    const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+    editingIdInput.value = "";
+    orderRefInput.value = `OF-${state.selectedArticle.article_ref}-${stamp}`;
+    orderRefInput.readOnly = false;
+    targetQtyInput.value = "";
+    orderNotesInput.value = "";
+  }
+
+  new bootstrap.Modal(document.getElementById("createOrderModal")).show();
 }
 
-export async function createProductionOrder(event) {
+export async function createOrUpdateProductionOrder(event) {
   event.preventDefault();
   try {
     if (!state.selectedArticle) {
       throw new Error("لم يتم تحديد القطعة.");
     }
 
+    const editingId = Number(document.getElementById("editingOrderIdInput").value) || null;
     const orderRef = document.getElementById("orderRefInput").value.trim();
     const targetQty = Number(document.getElementById("targetQtyInput").value);
     const notes = document.getElementById("orderNotesInput").value.trim() || null;
+    const warningBox = document.getElementById("orderTargetWarning");
 
     if (!orderRef) {
       throw new Error("يرجى إدخال مرجع أمر التصنيع (OF).");
@@ -185,27 +371,49 @@ export async function createProductionOrder(event) {
       throw new Error("يرجى إدخال عدد القطع التي يجب بلوغها (أكبر من 0).");
     }
 
-    const created = await sbPost("production_orders", {
-      order_ref: orderRef,
-      article_id: Number(state.selectedArticle.id),
-      target_quantity: targetQty,
-      status: "open",
-      started_at: new Date().toISOString().slice(0, 19),
-      notes
-    });
+    const existingSameRef = state.orders.find(
+      o => o.order_ref.toLowerCase() === orderRef.toLowerCase() && Number(o.id) !== Number(editingId)
+    );
+    const alreadyProduced = existingSameRef ? (state.producedByOrder[existingSameRef.id] || 0) : 0;
 
-    const newOrder = created[0];
+    if (alreadyProduced > 0 && targetQty < alreadyProduced) {
+      warningBox.className = "alert alert-danger mt-2 mb-0";
+      warningBox.textContent =
+        `تحذير: العدد المدخل (${targetQty}) أصغر من عدد القطع التي أنتجها المشغل بالفعل (${alreadyProduced}) لهذا الأمر! يرجى تعديل الكمية المستهدفة لتكون ${alreadyProduced} أو أكثر.`;
+      warningBox.classList.remove("d-none");
+      return;
+    }
+
+    let savedOrder;
+    if (editingId) {
+      const updated = await sbPatch("production_orders", `id=eq.${editingId}`, {
+        target_quantity: targetQty,
+        notes
+      });
+      savedOrder = updated[0];
+    } else {
+      const created = await sbPost("production_orders", {
+        order_ref: orderRef,
+        article_id: Number(state.selectedArticle.id),
+        target_quantity: targetQty,
+        status: "open",
+        started_at: new Date().toISOString().slice(0, 19),
+        notes
+      });
+      savedOrder = created[0];
+    }
+
     state.orders = await sbGet("production_orders?select=*&order=id.desc");
-    updateOrderUI(newOrder.id);
+    updateOrderUI(savedOrder.id);
 
     bootstrap.Modal.getInstance(document.getElementById("createOrderModal")).hide();
-    alert(`تم إنشاء أمر التصنيع (${newOrder.order_ref}) بهدف ${newOrder.target_quantity} قطعة.`);
+    alert(`تم حفظ أمر التصنيع (${savedOrder.order_ref}) بهدف ${savedOrder.target_quantity} قطعة.`);
   } catch (err) {
     alert(err.message);
   }
 }
 
-export function onArticleChange() {
+export function onArticleChange(options = { autoOpenModal: true }) {
   const articleId = Number(document.getElementById("articleSelect").value);
   state.selectedArticle = state.articles.find(a => Number(a.id) === articleId) || null;
 
@@ -225,31 +433,48 @@ export function onArticleChange() {
 
   updateOrderUI();
 
-  if (state.selectedArticle && !state.selectedOrder) {
-    openCreateOrderModal();
+  if (options.autoOpenModal !== false && state.selectedArticle && !state.selectedOrder) {
+    openCreateOrderModal(null);
   }
 
   recalculatePreview();
 }
 
+function collectValidStops() {
+  return state.stopsDraft
+    .map(item => {
+      const stopType = state.stopTypes.find(s => String(s.id) === String(item.stop_type_id));
+      const duration = Math.max(0, Number(item.duration_minutes) || 0);
+      return {
+        stop_type_id: stopType ? Number(stopType.id) : null,
+        excluded: stopType ? Number(stopType.excluded_from_planned_time || 0) === 1 : false,
+        duration_minutes: duration
+      };
+    })
+    .filter(s => s.stop_type_id !== null && s.duration_minutes > 0);
+}
+
 export function recalculatePreview() {
   const hours = Math.max(0, Number(document.getElementById("hoursInput").value) || 0);
-  const stopMinutes = Math.max(0, Number(document.getElementById("stopMinutesInput").value) || 0);
   const goodQty = Math.max(0, Number(document.getElementById("goodQtyInput").value) || 0);
   const rejQty = Math.max(0, Number(document.getElementById("rejQtyInput").value) || 0);
   const totalQty = goodQty + rejQty;
 
-  const stopOpt = document.getElementById("stopTypeSelect").selectedOptions[0];
-  const isExcluded = stopOpt ? Number(stopOpt.dataset.excluded || 0) === 1 : false;
+  const validStops = collectValidStops();
+  const totalStopMinutes = validStops.reduce((sum, s) => sum + s.duration_minutes, 0);
+  const excludedStopMinutes = validStops
+    .filter(s => s.excluded)
+    .reduce((sum, s) => sum + s.duration_minutes, 0);
 
   const plannedMinutes = hours * 60;
-  const effectiveMinutes = isExcluded ? plannedMinutes : Math.max(0, plannedMinutes - stopMinutes);
+  const effectiveMinutes = Math.max(0, plannedMinutes - (totalStopMinutes - excludedStopMinutes));
   const theoreticalQty = (effectiveMinutes / 60) * state.selectedCadence;
   const trsPercent = theoreticalQty > 0 ? Math.min(999, (totalQty / theoreticalQty) * 100) : 0;
 
   const unitWeightG = Number(state.selectedArticle?.raw_weight_g || 0);
   const consumedWeightG = totalQty * unitWeightG;
 
+  document.getElementById("totalStopsMinutesLabel").textContent = `${totalStopMinutes} دقيقة`;
   document.getElementById("trsPreview").textContent = `${trsPercent.toFixed(1)}%`;
   document.getElementById("weightPreview").textContent = `${consumedWeightG.toFixed(2)} g (${(consumedWeightG / 1000).toFixed(3)} kg)`;
 }
@@ -260,21 +485,27 @@ export async function saveShiftSession(event) {
     if (!state.selectedArticle || !state.selectedMachine) {
       throw new Error("تأكد من اختيار القطعة وتوفر الآلة.");
     }
-    if (!state.selectedOrder) {
-      openCreateOrderModal();
-      throw new Error("يجب إنشاء أمر تصنيع (OF) وتحديد عدد القطع المطلوبة قبل حفظ الوردية.");
+
+    const operatorId = Number(document.getElementById("operatorSelect").value) || null;
+    if (!operatorId) {
+      throw new Error("يرجى اختيار المشغل من القائمة (أو إضافته أولاً).");
     }
 
-    const operatorId = await ensureOperator(document.getElementById("operatorRefInput").value);
+    if (!state.selectedOrder || state.selectedOrder.status !== "open") {
+      openCreateOrderModal(null);
+      throw new Error("لا يوجد أمر تصنيع مفتوح لهذه القطعة؛ يرجى إنشاء أمر تصنيع جديد أولاً.");
+    }
+
     const teamId = Number(document.getElementById("teamSelect").value);
     const startDate = document.getElementById("sessionDateInput").value;
     const hours = Math.max(0.1, Number(document.getElementById("hoursInput").value) || 8);
     const goodQty = Math.max(0, Number(document.getElementById("goodQtyInput").value) || 0);
     const rejQty = Math.max(0, Number(document.getElementById("rejQtyInput").value) || 0);
     const totalQty = goodQty + rejQty;
-    const stopTypeId = Number(document.getElementById("stopTypeSelect").value) || null;
-    const stopMinutes = Math.max(0, Number(document.getElementById("stopMinutesInput").value) || 0);
     const notes = document.getElementById("notesInput").value.trim() || null;
+
+    const currentArticleId = state.selectedArticle.id;
+    const currentOrderId = state.selectedOrder.id;
 
     const startIso = `${startDate}T06:00:00`;
     const endDateObj = new Date(new Date(startIso).getTime() + hours * 3600 * 1000);
@@ -282,7 +513,7 @@ export async function saveShiftSession(event) {
 
     const sessions = await sbPost("work_sessions", {
       machine_id: state.selectedMachine.id,
-      order_id: state.selectedOrder.id,
+      order_id: currentOrderId,
       team_id: teamId,
       operator_id: operatorId,
       started_at: startIso,
@@ -305,137 +536,4 @@ export async function saveShiftSession(event) {
     const unitLengthMm = Number(state.selectedArticle.piece_length_mm || 0);
     await sbPost("material_consumption", {
       session_id: sessionId,
-      actual_weight_g: Number((totalQty * unitWeightG).toFixed(3)),
-      actual_length_mm: Number((totalQty * unitLengthMm).toFixed(3)),
-      recorded_at: new Date().toISOString().slice(0, 19),
-      notes
-    });
-
-    if (stopTypeId && stopMinutes > 0) {
-      await sbPost("machine_stops", {
-        session_id: sessionId,
-        stop_type_id: stopTypeId,
-        started_at: startIso,
-        ended_at: endIso,
-        duration_minutes: stopMinutes,
-        notes
-      });
-    }
-
-    alert("تم حفظ الوردية بنجاح في Supabase!");
-    await loadInitialData();
-  } catch (err) {
-    alert(err.message);
-  }
-}
-
-export async function loadDailyReport() {
-  const day = document.getElementById("dailyDateInput").value;
-  if (!day) return;
-
-  const sessions = await sbGet(
-    `work_sessions?started_at=gte.${day}T00:00:00&started_at=lte.${day}T23:59:59&select=id,started_at,ended_at,machine_id,order_id,team_id,operator_id`
-  );
-  const records = await sbGet("production_records?select=session_id,produced_quantity");
-  const stops = await sbGet("machine_stops?select=session_id,duration_minutes");
-
-  const qtyBySession = {};
-  records.forEach(r => {
-    qtyBySession[r.session_id] = (qtyBySession[r.session_id] || 0) + Number(r.produced_quantity || 0);
-  });
-
-  const stopBySession = {};
-  stops.forEach(s => {
-    stopBySession[s.session_id] = (stopBySession[s.session_id] || 0) + Number(s.duration_minutes || 0);
-  });
-
-  const tbody = document.getElementById("dailyTableBody");
-  tbody.innerHTML = sessions.map(s => {
-    const team = state.teams.find(t => Number(t.id) === Number(s.team_id));
-    const machine = state.machines.find(m => Number(m.id) === Number(s.machine_id));
-    const order = state.orders.find(o => Number(o.id) === Number(s.order_id));
-    const article = order ? state.articles.find(a => Number(a.id) === Number(order.article_id)) : null;
-    const cadence = article ? state.cadences.find(c => Number(c.article_id) === Number(article.id)) : null;
-
-    const mins = Math.max(1, (new Date(s.ended_at) - new Date(s.started_at)) / 60000);
-    const effMins = Math.max(0, mins - (stopBySession[s.id] || 0));
-    const theo = cadence ? (effMins / 60) * Number(cadence.cadence_value || 0) : 0;
-    const prod = qtyBySession[s.id] || 0;
-    const trs = theo > 0 ? ((prod / theo) * 100).toFixed(1) + "%" : "-";
-
-    return `
-      <tr>
-        <td>${team ? team.team_name : s.team_id}</td>
-        <td>${machine ? machine.machine_ref : s.machine_id}</td>
-        <td>${article ? article.article_ref : "-"}</td>
-        <td>${order ? order.order_ref : "-"}</td>
-        <td>${prod}</td>
-        <td>${(stopBySession[s.id] || 0).toFixed(0)} min</td>
-        <td>${trs}</td>
-      </tr>
-    `;
-  }).join("") || `<tr><td colspan="7" class="text-center text-muted">لا توجد ورديات مسجلة في هذا اليوم.</td></tr>`;
-}
-
-export async function loadMonthlyReport() {
-  const month = document.getElementById("monthInput").value;
-  if (!month) return;
-
-  const start = `${month}-01T00:00:00`;
-  const [y, m] = month.split("-").map(Number);
-  const lastDay = new Date(y, m, 0).getDate();
-  const end = `${month}-${String(lastDay).padStart(2, "0")}T23:59:59`;
-
-  const sessions = await sbGet(
-    `work_sessions?started_at=gte.${start}&started_at=lte.${end}&select=id,started_at,ended_at,machine_id,order_id`
-  );
-  const records = await sbGet("production_records?select=session_id,produced_quantity");
-  const consumptions = await sbGet("material_consumption?select=session_id,actual_weight_g");
-
-  const qtyMap = {};
-  records.forEach(r => qtyMap[r.session_id] = (qtyMap[r.session_id] || 0) + Number(r.produced_quantity || 0));
-
-  const weightMap = {};
-  consumptions.forEach(c => weightMap[c.session_id] = (weightMap[c.session_id] || 0) + Number(c.actual_weight_g || 0));
-
-  const grouped = {};
-  sessions.forEach(s => {
-    const order = state.orders.find(o => Number(o.id) === Number(s.order_id));
-    const article = order ? state.articles.find(a => Number(a.id) === Number(order.article_id)) : null;
-    const machine = state.machines.find(m => Number(m.id) === Number(s.machine_id));
-    const cadence = article ? state.cadences.find(c => Number(c.article_id) === Number(article.id)) : null;
-
-    const key = `${article?.article_ref || "N/A"}__${order?.order_ref || "N/A"}__${machine?.machine_ref || "N/A"}`;
-    if (!grouped[key]) {
-      grouped[key] = {
-        articleRef: article?.article_ref || "-",
-        orderRef: order?.order_ref || "-",
-        machineRef: machine?.machine_ref || "-",
-        qty: 0,
-        weightG: 0,
-        theoQty: 0
-      };
-    }
-
-    const hours = Math.max(0, (new Date(s.ended_at) - new Date(s.started_at)) / 3600000);
-    grouped[key].qty += qtyMap[s.id] || 0;
-    grouped[key].weightG += weightMap[s.id] || 0;
-    grouped[key].theoQty += cadence ? hours * Number(cadence.cadence_value || 0) : 0;
-  });
-
-  const tbody = document.getElementById("monthlyTableBody");
-  tbody.innerHTML = Object.values(grouped).map(row => {
-    const trs = row.theoQty > 0 ? ((row.qty / row.theoQty) * 100).toFixed(1) + "%" : "-";
-    return `
-      <tr>
-        <td>${row.articleRef}</td>
-        <td>${row.orderRef}</td>
-        <td>${row.machineRef}</td>
-        <td>${row.qty}</td>
-        <td>${(row.weightG / 1000).toFixed(3)} kg</td>
-        <td>${trs}</td>
-      </tr>
-    `;
-  }).join("") || `<tr><td colspan="6" class="text-center text-muted">لا توجد بيانات لهذا الشهر.</td></tr>`;
-    }
-                                                                              
+   
