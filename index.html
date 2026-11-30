@@ -3,436 +3,237 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>نظام تتبع الإنتاج - Supabase & GitHub</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.rtl.min.css" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js"></script>
-  <style>
-    body { background: #f4f6f9; font-family: "Segoe UI", Tahoma, sans-serif; }
-    .kpi-card { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 2px 6px rgba(0,0,0,.06); text-align: center; }
-    .kpi-val { font-size: 1.45rem; font-weight: 700; color: #0d6efd; }
-    .of-box { background: #f8fbff; border: 1px solid #cfe2ff; border-radius: 10px; padding: 15px; }
-  </style>
+  <title>متابعة الإنتاج و TRS</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css" rel="stylesheet" />
 </head>
-<body>
-<nav class="navbar navbar-dark bg-dark mb-4">
-  <div class="container">
-    <span class="navbar-brand fw-bold">Decolletage14 — Supabase Live</span>
-    <div class="btn-group">
-      <button class="btn btn-sm btn-primary" onclick="switchTab('entry')">إدخال وردية</button>
-      <button class="btn btn-sm btn-outline-light" onclick="switchTab('daily')">السجل اليومي</button>
-      <button class="btn btn-sm btn-outline-light" onclick="switchTab('monthly')">السجل الشهري</button>
+<body class="bg-light">
+  <nav class="navbar navbar-dark bg-dark mb-4">
+    <div class="container">
+      <span class="navbar-brand mb-0 h1">نظام متابعة الإنتاج و TRS</span>
+      <button class="btn btn-outline-light btn-sm" data-bs-toggle="modal" data-bs-target="#configModal">
+        إعداد الاتصال بـ Supabase
+      </button>
     </div>
-  </div>
-</nav>
+  </nav>
 
-<div class="container mb-5">
-  <div id="alertArea"></div>
+  <div class="container pb-5">
+    <ul class="nav nav-tabs mb-3" role="tablist">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabShift" type="button">إدخال وردية</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabDaily" type="button">السجل اليومي</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabMonthly" type="button">السجل الشهري</button></li>
+    </ul>
 
-  <!-- تبويب 1: إدخال وردية -->
-  <div id="tab-entry">
-    <div id="ofCompletedAlert" class="alert alert-danger d-none fw-bold">
-      ⚠️ اكتمل عدد قطع أمر التصنيع (OF) الحالي! يرجى إدخال أو اختيار أمر تصنيع جديد قبل الحفظ.
-    </div>
-
-    <div class="row g-3 mb-4">
-      <div class="col-md-3">
-        <div class="kpi-card">
-          <div class="text-muted small">الآلة والمردودية النظرية</div>
-          <div class="kpi-val" id="kpiCadence">0 ق/س</div>
-          <small id="kpiMachine" class="text-secondary">اختر القطعة</small>
-        </div>
-      </div>
-      <div class="col-md-3">
-        <div class="kpi-card">
-          <div class="text-muted small">نسبة المردودية (TRS)</div>
-          <div class="kpi-val text-success" id="kpiTrs">0.00%</div>
-          <small id="kpiTime" class="text-secondary">الوقت الصافي: 480 د</small>
-        </div>
-      </div>
-      <div class="col-md-3">
-        <div class="kpi-card">
-          <div class="text-muted small">المادة الخام للوردية</div>
-          <div class="kpi-val text-warning" id="kpiWeight">0.000 كغ</div>
-          <small id="kpiMatRef" class="text-secondary">مرجع المادة: -</small>
-        </div>
-      </div>
-      <div class="col-md-3">
-        <div class="kpi-card">
-          <div class="text-muted small">الطول المستهلك للوردية</div>
-          <div class="kpi-val text-info" id="kpiLength">0.00 م</div>
-          <small class="text-secondary">حسب القطع المنتجة</small>
-        </div>
-      </div>
-    </div>
-
-    <form id="shiftForm" class="card shadow-sm p-4">
-      <h5 class="mb-3 border-bottom pb-2">1. المشغل والفريق والقطعة وأمر التصنيع (OF)</h5>
-      <div class="row g-3">
-        <div class="col-md-3">
-          <label class="form-label">التاريخ</label>
-          <input type="date" id="workDate" class="form-control" required />
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">رقم المشغل (ID)</label>
-          <input type="number" id="operatorId" class="form-control" placeholder="مثال: 101" required />
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">فترة عمل الفريق</label>
-          <select id="teamSelect" class="form-select" required onchange="recalc()"></select>
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">مرجع القطعة (Reference Article)</label>
-          <select id="articleSelect" class="form-select" required onchange="onArticleChange()"></select>
-        </div>
-
-        <div class="col-md-4">
-          <label class="form-label">أمر التصنيع (OF) - تلقائي حتى يكتمل</label>
-          <select id="orderSelect" class="form-select" onchange="onOrderChange()"></select>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label">رقم / مرجع أمر التصنيع (أو جديد عند الاكتمال)</label>
-          <input type="text" id="orderRefInput" class="form-control" placeholder="مثال: OF-2026-010" />
-        </div>
-        <div class="col-md-2">
-          <label class="form-label">الكمية المستهدفة لـ OF</label>
-          <input type="number" id="orderTargetInput" class="form-control" min="0" oninput="recalc()" />
-        </div>
-        <div class="col-md-2">
-          <label class="form-label">الآلة التلقائية</label>
-          <select id="machineSelect" class="form-select" required onchange="onMachineChange()"></select>
-        </div>
-
-        <div class="col-md-4">
-          <label class="form-label">المردودية النظرية (قطعة / ساعة)</label>
-          <input type="number" step="0.01" id="cadenceInput" class="form-control bg-light" readonly />
-        </div>
-      </div>
-
-      <div class="of-box mt-4">
-        <h6 class="fw-bold text-primary mb-3">📦 ملخص أمر التصنيع (OF): <span id="ofLabel">-</span></h6>
-        <div class="row g-3 text-center">
+    <div class="tab-content bg-white p-4 border rounded shadow-sm">
+      <!-- تبويب 1: إدخال وردية -->
+      <div class="tab-pane fade show active" id="tabShift">
+        <form id="shiftForm" class="row g-3">
           <div class="col-md-3">
-            <div class="bg-white p-2 rounded border">
-              <div class="small text-muted">العدد الإجمالي لقطع الأمر</div>
-              <div class="fw-bold fs-5" id="ofTargetQty">0</div>
-            </div>
+            <label class="form-label">رقم / مرجع المشغل</label>
+            <input type="text" id="operatorRefInput" class="form-control" placeholder="مثال: OP-10" required />
           </div>
           <div class="col-md-3">
-            <div class="bg-white p-2 rounded border">
-              <div class="small text-muted">القطع المنتجة حتى هذه اللحظة</div>
-              <div class="fw-bold fs-5 text-success" id="ofProducedNow">0</div>
-            </div>
+            <label class="form-label">فترة الفريق</label>
+            <select id="teamSelect" class="form-select"></select>
           </div>
           <div class="col-md-3">
-            <div class="bg-white p-2 rounded border">
-              <div class="small text-muted">الوزن الخام الإجمالي للأمر</div>
-              <div class="fw-bold fs-5" id="ofTargetWeight">0.000 كغ</div>
-            </div>
+            <label class="form-label">تاريخ الوردية</label>
+            <input type="date" id="sessionDateInput" class="form-control" required />
           </div>
           <div class="col-md-3">
-            <div class="bg-white p-2 rounded border">
-              <div class="small text-muted">الوزن الخام المستهلك حتى الآن</div>
-              <div class="fw-bold fs-5 text-warning" id="ofConsumedNow">0.000 كغ</div>
+            <label class="form-label">مدة الوردية (ساعات)</label>
+            <input type="number" step="0.5" id="hoursInput" class="form-control" value="8" required />
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label">مرجع القطعة (Reference Article)</label>
+            <select id="articleSelect" class="form-select" required></select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">الآلة المحددة تلقائياً</label>
+            <input type="text" id="machineDisplay" class="form-control" readonly />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">المردودية (Cadence)</label>
+            <input type="text" id="cadenceDisplay" class="form-control" readonly />
+          </div>
+
+          <div class="col-12">
+            <label class="form-label">أمر التصنيع النشط (OF)</label>
+            <input type="text" id="orderDisplay" class="form-control" readonly />
+            <div id="orderAlert" class="d-none"></div>
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label">الكمية الجيدة</label>
+            <input type="number" id="goodQtyInput" class="form-control" value="0" min="0" required />
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">الكمية المرفوضة</label>
+            <input type="number" id="rejQtyInput" class="form-control" value="0" min="0" required />
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">نوع التوقف</label>
+            <select id="stopTypeSelect" class="form-select"></select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">مدة التوقف (دقائق)</label>
+            <input type="number" id="stopMinutesInput" class="form-control" value="0" min="0" />
+          </div>
+
+          <div class="col-12">
+            <label class="form-label">ملاحظات</label>
+            <input type="text" id="notesInput" class="form-control" />
+          </div>
+
+          <div class="col-12">
+            <div class="p-3 bg-light border rounded d-flex flex-wrap gap-4">
+              <div><strong>TRS التقديري:</strong> <span id="trsPreview">0.0%</span></div>
+              <div><strong>المادة الخام المستهلكة:</strong> <span id="weightPreview">0.00 g (0.000 kg)</span></div>
             </div>
           </div>
+
+          <div class="col-12">
+            <button type="submit" class="btn btn-primary">حفظ الوردية</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- تبويب 2: السجل اليومي -->
+      <div class="tab-pane fade" id="tabDaily">
+        <div class="row g-2 mb-3 align-items-end">
+          <div class="col-md-4">
+            <label class="form-label">اختر اليوم</label>
+            <input type="date" id="dailyDateInput" class="form-control" />
+          </div>
+          <div class="col-md-2">
+            <button type="button" id="loadDailyBtn" class="btn btn-secondary w-100">عرض السجل</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped">
+            <thead>
+              <tr>
+                <th>الفريق</th>
+                <th>الآلة</th>
+                <th>القطعة</th>
+                <th>أمر التصنيع (OF)</th>
+                <th>المنتج</th>
+                <th>التوقف</th>
+                <th>TRS</th>
+              </tr>
+            </thead>
+            <tbody id="dailyTableBody"></tbody>
+          </table>
         </div>
       </div>
 
-      <h5 class="mt-4 mb-3 border-bottom pb-2">2. القطع المنتجة والمادة الخام</h5>
-      <div class="row g-3">
-        <div class="col-md-3">
-          <label class="form-label">القطع السليمة (Good)</label>
-          <input type="number" id="goodQty" class="form-control" value="0" min="0" required oninput="recalc()" />
+      <!-- تبويب 3: السجل الشهري -->
+      <div class="tab-pane fade" id="tabMonthly">
+        <div class="row g-2 mb-3 align-items-end">
+          <div class="col-md-4">
+            <label class="form-label">اختر الشهر</label>
+            <input type="month" id="monthInput" class="form-control" />
+          </div>
+          <div class="col-md-2">
+            <button type="button" id="loadMonthlyBtn" class="btn btn-secondary w-100">عرض التقرير</button>
+          </div>
         </div>
-        <div class="col-md-3">
-          <label class="form-label">القطع المرفوضة (Rebut)</label>
-          <input type="number" id="rejectedQty" class="form-control" value="0" min="0" oninput="recalc()" />
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">الوزن المستهلك (غرام)</label>
-          <input type="number" step="0.001" id="actualWeightG" class="form-control" value="0" required oninput="recalc()" />
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">الطول المستهلك (ملم)</label>
-          <input type="number" step="0.001" id="actualLengthMm" class="form-control" value="0" required />
-        </div>
-      </div>
-
-      <h5 class="mt-4 mb-3 border-bottom pb-2">3. التوقفات</h5>
-      <div class="row g-2 mb-3">
-        <div class="col-md-5">
-          <select id="stopTypeSelect" class="form-select" onchange="recalc()"></select>
-        </div>
-        <div class="col-md-3">
-          <input type="number" id="stopDuration" class="form-control" placeholder="المدة بالدقائق" min="0" oninput="recalc()" />
-        </div>
-        <div class="col-md-4">
-          <input type="text" id="stopNotes" class="form-control" placeholder="ملاحظة التوقف" />
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped">
+            <thead>
+              <tr>
+                <th>Ref Article</th>
+                <th>أمر التصنيع (OF)</th>
+                <th>الآلة</th>
+                <th>إجمالي القطع</th>
+                <th>المادة الخام المستهلكة</th>
+                <th>TRS</th>
+              </tr>
+            </thead>
+            <tbody id="monthlyTableBody"></tbody>
+          </table>
         </div>
       </div>
-
-      <div class="mb-3">
-        <label class="form-label">ملاحظات الوردية</label>
-        <input type="text" id="sessionNotes" class="form-control" />
-      </div>
-
-      <button type="submit" id="saveBtn" class="btn btn-primary btn-lg">حفظ في Supabase</button>
-    </form>
-  </div>
-
-  <!-- تبويب 2: السجل اليومي -->
-  <div id="tab-daily" class="d-none">
-    <div class="card p-3 mb-3 shadow-sm">
-      <div class="row g-2 align-items-end">
-        <div class="col-md-3">
-          <label class="form-label">التاريخ</label>
-          <input type="date" id="dailyDate" class="form-control" />
-        </div>
-        <div class="col-md-2">
-          <button class="btn btn-primary w-100" onclick="loadDailyLog()">تحديث</button>
-        </div>
-      </div>
-    </div>
-    <div class="card shadow-sm table-responsive">
-      <table class="table table-bordered table-hover text-center align-middle mb-0">
-        <thead class="table-dark">
-          <tr>
-            <th>الفريق</th><th>المشغل</th><th>الآلة</th><th>Ref Article</th><th>OF</th>
-            <th>سليمة</th><th>مرفوضة</th><th>توقفات (د)</th><th>المادة (كغ)</th><th>TRS %</th>
-          </tr>
-        </thead>
-        <tbody id="dailyBody"></tbody>
-      </table>
     </div>
   </div>
 
-  <!-- تبويب 3: السجل الشهري -->
-  <div id="tab-monthly" class="d-none">
-    <div class="card p-3 mb-3 shadow-sm">
-      <div class="row g-2 align-items-end">
-        <div class="col-md-3">
-          <label class="form-label">الشهر</label>
-          <input type="month" id="monthlyMonth" class="form-control" />
+  <!-- نافذة إعداد الاتصال -->
+  <div class="modal fade" id="configModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">إعدادات الاتصال بـ Supabase (تُحفظ محلياً في المتصفح)</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
-        <div class="col-md-2">
-          <button class="btn btn-primary w-100" onclick="loadMonthlyReport()">تحديث</button>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">Project URL</label>
+            <input type="url" id="sbUrlInput" class="form-control" placeholder="https://xxxx.supabase.co" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Publishable / anon Key</label>
+            <input type="text" id="sbKeyInput" class="form-control" placeholder="sb_publishable_... أو eyJ..." />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="clearConfigBtn" class="btn btn-outline-danger">مسح الإعدادات</button>
+          <button type="button" id="saveConfigBtn" class="btn btn-success">حفظ والاتصال</button>
         </div>
       </div>
     </div>
-    <div class="card shadow-sm table-responsive">
-      <table class="table table-bordered table-striped text-center align-middle mb-0">
-        <thead class="table-dark">
-          <tr>
-            <th>Ref Article</th><th>OF</th><th>الآلة</th><th>الهدف</th>
-            <th>القطع السليمة</th><th>المادة الخام (كغ)</th><th>TRS الآلة %</th>
-          </tr>
-        </thead>
-        <tbody id="monthlyBody"></tbody>
-      </table>
-    </div>
   </div>
-</div>
 
-<script>
-const sb = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.publishableKey);
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script type="module">
+    import { AppConfig } from "./config.js";
+    import {
+      loadInitialData,
+      onArticleChange,
+      recalculatePreview,
+      saveShiftSession,
+      loadDailyReport,
+      loadMonthlyReport
+    } from "./app.js";
 
-let state = {
-  teams: [], articles: [], machines: [], stopTypes: [],
-  cadenceImport: [], cadences: [], orders: [],
-  sessions: [], records: [], stops: [], materials: [],
-  activeArticle: null, activeOrder: null, cadenceValue: 0
-};
+    const today = new Date().toISOString().slice(0, 10);
+    document.getElementById("sessionDateInput").value = today;
+    document.getElementById("dailyDateInput").value = today;
+    document.getElementById("monthInput").value = today.slice(0, 7);
 
-function showAlert(msg, type = "info") {
-  document.getElementById("alertArea").innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
-}
+    document.getElementById("sbUrlInput").value = AppConfig.url;
+    document.getElementById("sbKeyInput").value = AppConfig.key;
 
-function switchTab(tab) {
-  ["entry", "daily", "monthly"].forEach(t => {
-    document.getElementById("tab-" + t).classList.toggle("d-none", t !== tab);
-  });
-  if (tab === "daily") loadDailyLog();
-  if (tab === "monthly") loadMonthlyReport();
-}
+    document.getElementById("saveConfigBtn").addEventListener("click", async () => {
+      AppConfig.save(
+        document.getElementById("sbUrlInput").value,
+        document.getElementById("sbKeyInput").value
+      );
+      bootstrap.Modal.getInstance(document.getElementById("configModal")).hide();
+      await loadInitialData();
+    });
 
-async function initApp() {
-  const today = new Date().toISOString().slice(0, 10);
-  document.getElementById("workDate").value = today;
-  document.getElementById("dailyDate").value = today;
-  document.getElementById("monthlyMonth").value = today.slice(0, 7);
+    document.getElementById("clearConfigBtn").addEventListener("click", () => {
+      AppConfig.clear();
+      document.getElementById("sbUrlInput").value = "";
+      document.getElementById("sbKeyInput").value = "";
+    });
 
-  const [teamsRes, artRes, machRes, stRes, ciRes, cadRes, ordRes, sessRes, recRes, stopRes, matRes] = await Promise.all([
-    sb.from("teams").select("*").order("id"),
-    sb.from("articles").select("*").eq("active", 1).order("article_ref"),
-    sb.from("machines").select("*, machine_types(type_name)").eq("active", 1).order("machine_ref"),
-    sb.from("stop_types").select("*").eq("active", 1).order("id"),
-    sb.from("cadence_import").select("*"),
-    sb.from("cadences").select("*"),
-    sb.from("production_orders").select("*").order("id"),
-    sb.from("work_sessions").select("*").order("id", { ascending: false }),
-    sb.from("production_records").select("*"),
-    sb.from("machine_stops").select("*"),
-    sb.from("material_consumption").select("*")
-  ]);
+    document.getElementById("articleSelect").addEventListener("change", onArticleChange);
+    ["hoursInput", "stopMinutesInput", "goodQtyInput", "rejQtyInput", "stopTypeSelect"].forEach(id => {
+      document.getElementById(id).addEventListener("input", recalculatePreview);
+      document.getElementById(id).addEventListener("change", recalculatePreview);
+    });
 
-  state.teams = teamsRes.data || [];
-  state.articles = artRes.data || [];
-  state.machines = machRes.data || [];
-  state.stopTypes = stRes.data || [];
-  state.cadenceImport = ciRes.data || [];
-  state.cadences = cadRes.data || [];
-  state.orders = ordRes.data || [];
-  state.sessions = sessRes.data || [];
-  state.records = recRes.data || [];
-  state.stops = stopRes.data || [];
-  state.materials = matRes.data || [];
+    document.getElementById("shiftForm").addEventListener("submit", saveShiftSession);
+    document.getElementById("loadDailyBtn").addEventListener("click", loadDailyReport);
+    document.getElementById("loadMonthlyBtn").addEventListener("click", loadMonthlyReport);
 
-  document.getElementById("teamSelect").innerHTML = state.teams.map(t =>
-    `<option value="${t.id}">${t.team_name} (${t.start_time.slice(0,5)} - ${t.end_time.slice(0,5)})</option>`
-  ).join("");
-
-  document.getElementById("articleSelect").innerHTML = `<option value="">-- اختر القطعة --</option>` +
-    state.articles.map(a => `<option value="${a.id}">${a.article_ref} - ${a.description || ""}</option>`).join("");
-
-  document.getElementById("machineSelect").innerHTML = `<option value="">-- اختر الآلة --</option>` +
-    state.machines.map(m => `<option value="${m.id}">آلة ${m.machine_ref} (${m.machine_types?.type_name || ""})</option>`).join("");
-
-  document.getElementById("stopTypeSelect").innerHTML = `<option value="">-- بدون توقف --</option>` +
-    state.stopTypes.map(s => `<option value="${s.id}" data-ex="${s.excluded_from_planned_time}">${s.stop_name}</option>`).join("");
-}
-
-function getCadence(articleId, machineId) {
-  const imp = state.cadenceImport.find(x => String(x.article_id) === String(articleId) && (!machineId || String(x.machine_id) === String(machineId)));
-  if (imp) return Number(imp.cadence_value) || 0;
-  const mach = state.machines.find(m => String(m.id) === String(machineId));
-  const cad = state.cadences.find(x => String(x.article_id) === String(articleId) && (!mach || String(x.machine_type_id) === String(mach.machine_type_id)));
-  if (cad) return Number(cad.cadence_value) || 0;
-  const anyCad = state.cadences.find(x => String(x.article_id) === String(articleId));
-  return anyCad ? Number(anyCad.cadence_value) || 0 : 0;
-}
-
-function getOrderTotals(orderId) {
-  const sessIds = state.sessions.filter(s => String(s.order_id) === String(orderId)).map(s => s.id);
-  const prodSoFar = state.records.filter(r => sessIds.includes(r.session_id)).reduce((acc, r) => acc + Number(r.produced_quantity || 0), 0);
-  const goodSoFar = state.records.filter(r => sessIds.includes(r.session_id)).reduce((acc, r) => acc + Number(r.good_quantity || 0), 0);
-  const weightSoFar = state.materials.filter(m => sessIds.includes(m.session_id)).reduce((acc, m) => acc + Number(m.actual_weight_g || 0), 0);
-  const lastSession = state.sessions.find(s => String(s.order_id) === String(orderId));
-  return { prodSoFar, goodSoFar, weightSoFar, lastMachineId: lastSession?.machine_id || null };
-}
-
-function onArticleChange() {
-  const artId = document.getElementById("articleSelect").value;
-  state.activeArticle = state.articles.find(a => String(a.id) === String(artId)) || null;
-  if (!state.activeArticle) return;
-
-  const imp = state.cadenceImport.find(x => String(x.article_id) === String(artId));
-  const cad = state.cadences.find(x => String(x.article_id) === String(artId));
-  let chosenMachineId = imp?.machine_id || null;
-  if (!chosenMachineId && cad) {
-    const mByType = state.machines.find(m => String(m.machine_type_id) === String(cad.machine_type_id));
-    if (mByType) chosenMachineId = mByType.id;
-  }
-
-  if (chosenMachineId) document.getElementById("machineSelect").value = String(chosenMachineId);
-  state.cadenceValue = getCadence(artId, chosenMachineId);
-  document.getElementById("cadenceInput").value = state.cadenceValue;
-  document.getElementById("kpiCadence").innerText = state.cadenceValue + " ق/س";
-  document.getElementById("kpiMatRef").innerText = "مرجع المادة: " + (state.activeArticle.raw_material_ref || "-");
-
-  const artOrders = state.orders.filter(o => String(o.article_id) === String(artId));
-  const ordSelect = document.getElementById("orderSelect");
-  ordSelect.innerHTML = `<option value="">-- أمر جديد --</option>` + artOrders.map(o => {
-    const tot = getOrderTotals(o.id);
-    const done = o.status === "completed" || (Number(o.target_quantity) > 0 && tot.goodSoFar >= Number(o.target_quantity));
-    return `<option value="${o.id}">${o.order_ref} ${done ? "(مكتمل)" : "(نشط)"}</option>`;
-  }).join("");
-
-  const activeOrd = artOrders.find(o => {
-    const tot = getOrderTotals(o.id);
-    return o.status !== "completed" && !(Number(o.target_quantity) > 0 && tot.goodSoFar >= Number(o.target_quantity));
-  });
-
-  if (activeOrd) {
-    ordSelect.value = String(activeOrd.id);
-    onOrderChange();
-  } else {
-    state.activeOrder = null;
-    document.getElementById("orderRefInput").value = `OF-${new Date().toISOString().slice(0,7).replace("-","")}-${artId}`;
-    document.getElementById("orderTargetInput").value = 0;
-    document.getElementById("ofCompletedAlert").classList.remove("d-none");
-    recalc();
-  }
-}
-
-function onOrderChange() {
-  const ordId = document.getElementById("orderSelect").value;
-  if (!ordId) {
-    state.activeOrder = null;
-    recalc();
-    return;
-  }
-  const ord = state.orders.find(o => String(o.id) === String(ordId));
-  if (!ord) return;
-  const tot = getOrderTotals(ord.id);
-  state.activeOrder = { ...ord, ...tot };
-  document.getElementById("orderRefInput").value = ord.order_ref;
-  document.getElementById("orderTargetInput").value = ord.target_quantity;
-  if (tot.lastMachineId) {
-    document.getElementById("machineSelect").value = String(tot.lastMachineId);
-    state.cadenceValue = getCadence(ord.article_id, tot.lastMachineId);
-    document.getElementById("cadenceInput").value = state.cadenceValue;
-  }
-  recalc();
-}
-
-function onMachineChange() {
-  const artId = document.getElementById("articleSelect").value;
-  const machId = document.getElementById("machineSelect").value;
-  if (artId && machId) {
-    state.cadenceValue = getCadence(artId, machId);
-    document.getElementById("cadenceInput").value = state.cadenceValue;
-    document.getElementById("kpiCadence").innerText = state.cadenceValue + " ق/س";
-  }
-  recalc();
-}
-
-function recalc() {
-  const good = Number(document.getElementById("goodQty").value) || 0;
-  const rej = Number(document.getElementById("rejectedQty").value) || 0;
-  const totalProd = good + rej;
-
-  const rawW = Number(state.activeArticle?.raw_weight_g || 0);
-  const rawL = Number(state.activeArticle?.piece_length_mm || 0);
-
-  const weightG = totalProd * rawW;
-  const lengthMm = totalProd * rawL;
-  document.getElementById("actualWeightG").value = weightG.toFixed(3);
-  document.getElementById("actualLengthMm").value = lengthMm.toFixed(3);
-  document.getElementById("kpiWeight").innerText = (weightG / 1000).toFixed(3) + " كغ";
-  document.getElementById("kpiLength").innerText = (lengthMm / 1000).toFixed(2) + " م";
-
-  const targetQty = Number(document.getElementById("orderTargetInput").value) || 0;
-  const prevProd = Number(state.activeOrder?.prodSoFar || 0);
-  const prevGood = Number(state.activeOrder?.goodSoFar || 0);
-  const prevWeightG = Number(state.activeOrder?.weightSoFar || 0);
-
-  const liveProd = prevProd + totalProd;
-  const liveGood = prevGood + good;
-  const liveWeightG = prevWeightG + weightG;
-
-  document.getElementById("ofLabel").innerText = document.getElementById("orderRefInput").value || "-";
-  document.getElementById("ofTargetQty").innerText = targetQty.toLocaleString();
-  document.getElementById("ofProducedNow").innerText = liveProd.toLocaleString();
-  document.getElementById("ofTargetWeight").innerText = ((targetQty * rawW) / 1000).toFixed(3) + " كغ";
-  document.getElementById("ofConsumedNow").innerText = (liveWeightG / 1000).toFixed(3) + " كغ";
-
-  const isCompleted = targetQty > 0 && liveGood >= targetQty;
-  document.getElementById("ofCompletedAlert").classList.toggle("d-none", !isCompleted);
-
-  const stSel = document.getElementById("stopTypeSelect");
-  const stDur = Number(document.getElementById("stopDuration").value) || 0;
-  const isExcluded = stSel.options[stSel.selectedIndex]?.dataset?.ex === "1";
-  const netMin = Math.max(1, 480 - (isExcluded ? stDur : 0));
-  const theoMax = state.cadenceValue * (netMin / 60);
-  const trs = theoMax > 0 ? (good / theo
+    if (AppConfig.isConfigured()) {
+      loadInitialData().catch(err => alert(err.message));
+    } else {
+      new bootstrap.Modal(document.getElementById("configModal")).show();
+    }
+  </script>
+</body>
+  </html>
+  
