@@ -27,9 +27,14 @@
       <!-- تبويب 1: إدخال وردية -->
       <div class="tab-pane fade show active" id="tabShift">
         <form id="shiftForm" class="row g-3">
-          <div class="col-md-3">
-            <label class="form-label">رقم / مرجع المشغل</label>
-            <input type="text" id="operatorRefInput" class="form-control" placeholder="مثال: OP-10" required />
+          <div class="col-md-4">
+            <label class="form-label">المشغل (من القائمة)</label>
+            <div class="input-group">
+              <select id="operatorSelect" class="form-select" required></select>
+              <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addOperatorModal">
+                + مشغل جديد
+              </button>
+            </div>
           </div>
           <div class="col-md-3">
             <label class="form-label">فترة الفريق</label>
@@ -39,7 +44,7 @@
             <label class="form-label">تاريخ الوردية</label>
             <input type="date" id="sessionDateInput" class="form-control" required />
           </div>
-          <div class="col-md-3">
+          <div class="col-md-2">
             <label class="form-label">مدة الوردية (ساعات)</label>
             <input type="number" step="0.5" id="hoursInput" class="form-control" value="8" required />
           </div>
@@ -63,21 +68,27 @@
             <div id="orderAlert" class="d-none"></div>
           </div>
 
-          <div class="col-md-3">
+          <div class="col-md-6">
             <label class="form-label">الكمية الجيدة</label>
             <input type="number" id="goodQtyInput" class="form-control" value="0" min="0" required />
           </div>
-          <div class="col-md-3">
+          <div class="col-md-6">
             <label class="form-label">الكمية المرفوضة</label>
             <input type="number" id="rejQtyInput" class="form-control" value="0" min="0" required />
           </div>
-          <div class="col-md-3">
-            <label class="form-label">نوع التوقف</label>
-            <select id="stopTypeSelect" class="form-select"></select>
-          </div>
-          <div class="col-md-3">
-            <label class="form-label">مدة التوقف (دقائق)</label>
-            <input type="number" id="stopMinutesInput" class="form-control" value="0" min="0" />
+
+          <!-- قائمة التوقفات المتعددة -->
+          <div class="col-12">
+            <div class="p-3 border rounded bg-light">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div>
+                  <strong>التوقفات المسجلة في الوردية</strong>
+                  <span class="text-muted ms-2">(الإجمالي: <span id="totalStopsMinutesLabel">0 دقيقة</span>)</span>
+                </div>
+                <button type="button" id="addStopBtn" class="btn btn-sm btn-outline-success">+ إضافة توقف</button>
+              </div>
+              <div id="stopsContainer"></div>
+            </div>
           </div>
 
           <div class="col-12">
@@ -157,6 +168,68 @@
     </div>
   </div>
 
+  <!-- نافذة إنشاء / تعديل أمر تصنيع (OF) -->
+  <div class="modal fade" id="createOrderModal" tabindex="-1">
+    <div class="modal-dialog">
+      <form id="createOrderForm" class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">إعداد أمر التصنيع (OF)</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="editingOrderIdInput" />
+          <div class="mb-3">
+            <label class="form-label">القطعة (Article)</label>
+            <input type="text" id="modalArticleLabel" class="form-control" readonly />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">مرجع أمر التصنيع (OF)</label>
+            <input type="text" id="orderRefInput" class="form-control" required />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">عدد القطع التي يجب بلوغها (الهدف)</label>
+            <input type="number" id="targetQtyInput" class="form-control" min="1" placeholder="مثال: 50000" required />
+            <div id="orderTargetWarning" class="d-none"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">ملاحظات (اختياري)</label>
+            <input type="text" id="orderNotesInput" class="form-control" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ أمر التصنيع</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- نافذة إضافة مشغل جديد إلى القائمة -->
+  <div class="modal fade" id="addOperatorModal" tabindex="-1">
+    <div class="modal-dialog">
+      <form id="addOperatorForm" class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">إضافة مشغل إلى القائمة</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">اسم المشغل</label>
+            <input type="text" id="newOperatorNameInput" class="form-control" required />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">رقم / مرجع المشغل (اختياري)</label>
+            <input type="text" id="newOperatorRefInput" class="form-control" placeholder="مثال: OP-12" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">إلغاء</button>
+          <button type="submit" class="btn btn-success">إضافة للقائمة</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- نافذة إعداد الاتصال -->
   <div class="modal fade" id="configModal" tabindex="-1">
     <div class="modal-dialog">
@@ -187,17 +260,17 @@
   <script type="module">
     import { AppConfig } from "./config.js";
     import {
-    loadInitialData,
-    onArticleChange,
-    recalculatePreview,
-    saveShiftSession,
-    createProductionOrder,
-    loadDailyReport,
-    loadMonthlyReport
-  } from "./app.js";
+      loadInitialData,
+      onArticleChange,
+      recalculatePreview,
+      saveShiftSession,
+      createOrUpdateProductionOrder,
+      addOperatorToList,
+      addStopRow,
+      loadDailyReport,
+      loadMonthlyReport
+    } from "./app.js";
 
-  document.getElementById("createOrderForm").addEventListener("submit", createProductionOrder);
-  
     const today = new Date().toISOString().slice(0, 10);
     document.getElementById("sessionDateInput").value = today;
     document.getElementById("dailyDateInput").value = today;
@@ -221,12 +294,15 @@
       document.getElementById("sbKeyInput").value = "";
     });
 
-    document.getElementById("articleSelect").addEventListener("change", onArticleChange);
-    ["hoursInput", "stopMinutesInput", "goodQtyInput", "rejQtyInput", "stopTypeSelect"].forEach(id => {
+    document.getElementById("articleSelect").addEventListener("change", () => onArticleChange({ autoOpenModal: true }));
+    ["hoursInput", "goodQtyInput", "rejQtyInput"].forEach(id => {
       document.getElementById(id).addEventListener("input", recalculatePreview);
       document.getElementById(id).addEventListener("change", recalculatePreview);
     });
 
+    document.getElementById("addStopBtn").addEventListener("click", () => addStopRow());
+    document.getElementById("createOrderForm").addEventListener("submit", createOrUpdateProductionOrder);
+    document.getElementById("addOperatorForm").addEventListener("submit", addOperatorToList);
     document.getElementById("shiftForm").addEventListener("submit", saveShiftSession);
     document.getElementById("loadDailyBtn").addEventListener("click", loadDailyReport);
     document.getElementById("loadMonthlyBtn").addEventListener("click", loadMonthlyReport);
@@ -237,41 +313,5 @@
       new bootstrap.Modal(document.getElementById("configModal")).show();
     }
   </script>
-  <!-- نافذة إنشاء أمر تصنيع جديد (OF) -->
-  <div class="modal fade" id="createOrderModal" tabindex="-1">
-    <div class="modal-dialog">
-      <form id="createOrderForm" class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title">إنشاء أمر تصنيع جديد (OF)</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body">
-          <div class="mb-3">
-            <label class="form-label">القطعة (Article)</label>
-            <input type="text" id="modalArticleLabel" class="form-control" readonly />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">مرجع أمر التصنيع (OF)</label>
-            <input type="text" id="orderRefInput" class="form-control" required />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">عدد القطع التي يجب بلوغها (الهدف)</label>
-            <input type="number" id="targetQtyInput" class="form-control" min="1" placeholder="مثال: 50000" required />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">ملاحظات (اختياري)</label>
-            <input type="text" id="orderNotesInput" class="form-control" />
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">إلغاء</button>
-          <button type="submit" class="btn btn-primary">حفظ أمر التصنيع</button>
-        </div>
-      </form>
-    </div>
-  </div>
-  
-  
 </body>
-  </html>
-  
+</html>
