@@ -1,37 +1,44 @@
 // config.js
-const runtimeConfig = (typeof window !== "undefined" && window.__APP_CONFIG__) ? window.__APP_CONFIG__ : {};
+// لا يحتوي هذا الملف على أي مفاتيح سرية أو كلمات مرور.
 
-function getStoredValue(key) {
+const runtimeConfig = (typeof window !== "undefined" && window.__APP_CONFIG__)
+  ? window.__APP_CONFIG__
+  : {};
+
+function readStorage(key) {
   try {
     return localStorage.getItem(key) || "";
-  } catch (e) {
+  } catch (err) {
     return "";
   }
 }
 
-function setStoredValue(key, value) {
+function writeStorage(key, value) {
   try {
-    if (value) {
+    if (value && value.trim()) {
       localStorage.setItem(key, value.trim());
     } else {
       localStorage.removeItem(key);
     }
-  } catch (e) {}
+  } catch (err) {}
 }
 
 export const AppConfig = {
-  get supabaseUrl() {
-    return (runtimeConfig.SUPABASE_URL || getStoredValue("SB_PROJECT_URL") || "").replace(/\/+$/, "");
+  get url() {
+    return (runtimeConfig.SUPABASE_URL || readStorage("SB_URL") || "").replace(/\/+$/, "");
   },
-  get supabaseKey() {
-    return (runtimeConfig.SUPABASE_KEY || getStoredValue("SB_PUBLISHABLE_KEY") || "").trim();
+  get key() {
+    return (runtimeConfig.SUPABASE_KEY || readStorage("SB_KEY") || "").trim();
   },
-  setLocalConnection(url, key) {
-    setStoredValue("SB_PROJECT_URL", url);
-    setStoredValue("SB_PUBLISHABLE_KEY", key);
+  save(url, key) {
+    writeStorage("SB_URL", url);
+    writeStorage("SB_KEY", key);
   },
-  clearLocalConnection() {
-    setStoredValue("SB_PROJECT_URL", "");
-    setStoredValue("SB_PUBLISHABLE_KEY", "");
+  clear() {
+    writeStorage("SB_URL", "");
+    writeStorage("SB_KEY", "");
+  },
+  isConfigured() {
+    return Boolean(this.url && this.key);
   }
 };
