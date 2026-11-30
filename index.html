@@ -187,14 +187,17 @@
   <script type="module">
     import { AppConfig } from "./config.js";
     import {
-      loadInitialData,
-      onArticleChange,
-      recalculatePreview,
-      saveShiftSession,
-      loadDailyReport,
-      loadMonthlyReport
-    } from "./app.js";
+    loadInitialData,
+    onArticleChange,
+    recalculatePreview,
+    saveShiftSession,
+    createProductionOrder,
+    loadDailyReport,
+    loadMonthlyReport
+  } from "./app.js";
 
+  document.getElementById("createOrderForm").addEventListener("submit", createProductionOrder);
+  
     const today = new Date().toISOString().slice(0, 10);
     document.getElementById("sessionDateInput").value = today;
     document.getElementById("dailyDateInput").value = today;
@@ -234,6 +237,41 @@
       new bootstrap.Modal(document.getElementById("configModal")).show();
     }
   </script>
+  <!-- نافذة إنشاء أمر تصنيع جديد (OF) -->
+  <div class="modal fade" id="createOrderModal" tabindex="-1">
+    <div class="modal-dialog">
+      <form id="createOrderForm" class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">إنشاء أمر تصنيع جديد (OF)</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">القطعة (Article)</label>
+            <input type="text" id="modalArticleLabel" class="form-control" readonly />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">مرجع أمر التصنيع (OF)</label>
+            <input type="text" id="orderRefInput" class="form-control" required />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">عدد القطع التي يجب بلوغها (الهدف)</label>
+            <input type="number" id="targetQtyInput" class="form-control" min="1" placeholder="مثال: 50000" required />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">ملاحظات (اختياري)</label>
+            <input type="text" id="orderNotesInput" class="form-control" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ أمر التصنيع</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  
+  
 </body>
   </html>
   
