@@ -105,6 +105,96 @@ function renderSelects() {
   ).join("");
 }
 
+function updateOrderUI(preferredOrderId = null) {
+  const articleId = state.selectedArticle ? Number(state.selectedArticle.id) : 0;
+  const orderAlert = document.getElementById("orderAlert");
+
+  state.selectedOrder = (preferredOrderId
+    ? state.orders.find(o => Number(o.id) === Number(preferredOrderId))
+    : null
+  ) || state.orders.find(
+    o => Number(o.article_id) === articleId && o.status !== "completed" && o.status !== "closed"
+  ) || null;
+
+  if (!articleId) {
+    document.getElementById("orderDisplay").value = "";
+    orderAlert.classList.add("d-none");
+    return;
+  }
+
+  if (!state.selectedOrder) {
+    document.getElementById("orderDisplay").value = "لا يوجد أمر تصنيع نشط (OF)";
+    orderAlert.className = "alert alert-danger mt-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2";
+    orderAlert.innerHTML = `
+      <span>لا يوجد أمر تصنيع (OF) مسجل لهذه القطعة. يجب إنشاؤه وتحديد عدد القطع المطلوب بلوغها.</span>
+      <button type="button" id="openOrderModalBtn" class="btn btn-sm btn-danger">إنشاء أمر تصنيع (OF)</button>
+    `;
+    orderAlert.classList.remove("d-none");
+    document.getElementById("openOrderModalBtn").addEventListener("click", openCreateOrderModal);
+  } else {
+    const unitWeight = Number(state.selectedArticle?.raw_weight_g || 0);
+    const targetQty = Number(state.selectedOrder.target_quantity || 0);
+    const totalWeightKg = (targetQty * unitWeight) / 1000;
+    document.getElementById("orderDisplay").value =
+      `${state.selectedOrder.order_ref} | الهدف: ${targetQty} قطعة (${totalWeightKg.toFixed(2)} kg)`;
+    orderAlert.classList.add("d-none");
+  }
+}
+
+export function openCreateOrderModal() {
+  if (!state.selectedArticle) {
+    alert("يرجى اختيار القطعة أولاً.");
+    return;
+  }
+  const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+  document.getElementById("modalArticleLabel").value =
+    `${state.selectedArticle.article_ref}${state.selectedArticle.description ? " - " + state.selectedArticle.description : ""}`;
+  document.getElementById("orderRefInput").value = `OF-${state.selectedArticle.article_ref}-${stamp}`;
+  document.getElementById("targetQtyInput").value = "";
+  document.getElementById("orderNotesInput").value = "";
+
+  const modal = new bootstrap.Modal(document.getElementById("createOrderModal"));
+  modal.show();
+}
+
+export async function createProductionOrder(event) {
+  event.preventDefault();
+  try {
+    if (!state.selectedArticle) {
+      throw new Error("لم يتم تحديد القطعة.");
+    }
+
+    const orderRef = document.getElementById("orderRefInput").value.trim();
+    const targetQty = Number(document.getElementById("targetQtyInput").value);
+    const notes = document.getElementById("orderNotesInput").value.trim() || null;
+
+    if (!orderRef) {
+      throw new Error("يرجى إدخال مرجع أمر التصنيع (OF).");
+    }
+    if (!targetQty || targetQty <= 0) {
+      throw new Error("يرجى إدخال عدد القطع التي يجب بلوغها (أكبر من 0).");
+    }
+
+    const created = await sbPost("production_orders", {
+      order_ref: orderRef,
+      article_id: Number(state.selectedArticle.id),
+      target_quantity: targetQty,
+      status: "open",
+      started_at: new Date().toISOString().slice(0, 19),
+      notes
+    });
+
+    const newOrder = created[0];
+    state.orders = await sbGet("production_orders?select=*&order=id.desc");
+    updateOrderUI(newOrder.id);
+
+    bootstrap.Modal.getInstance(document.getElementById("createOrderModal")).hide();
+    alert(`تم إنشاء أمر التصنيع (${newOrder.order_ref}) بهدف ${newOrder.target_quantity} قطعة.`);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 export function onArticleChange() {
   const articleId = Number(document.getElementById("articleSelect").value);
   state.selectedArticle = state.articles.find(a => Number(a.id) === articleId) || null;
@@ -115,10 +205,6 @@ export function onArticleChange() {
     : null;
   state.selectedCadence = cadenceRow ? Number(cadenceRow.cadence_value) : 0;
 
-  state.selectedOrder = state.orders.find(
-    o => Number(o.article_id) === articleId && o.status !== "completed" && o.status !== "closed"
-  ) || null;
-
   document.getElementById("machineDisplay").value = state.selectedMachine
     ? `${state.selectedMachine.machine_ref}${state.selectedMachine.machine_name ? " - " + state.selectedMachine.machine_name : ""}`
     : "غير محددة";
@@ -127,19 +213,10 @@ export function onArticleChange() {
     ? `${state.selectedCadence} pieces/hour`
     : "غير متوفرة";
 
-  const orderAlert = document.getElementById("orderAlert");
-  if (!state.selectedOrder) {
-    document.getElementById("orderDisplay").value = "لا يوجد أمر تصنيع نشط (OF)";
-    orderAlert.className = "alert alert-warning mt-2 mb-0";
-    orderAlert.textContent = "تنبيه: لا يوجد أمر تصنيع مفتوح لهذه القطعة، يرجى إنشاء أمر تصنيع جديد.";
-    orderAlert.classList.remove("d-none");
-  } else {
-    const unitWeight = Number(state.selectedArticle?.raw_weight_g || 0);
-    const targetQty = Number(state.selectedOrder.target_quantity || 0);
-    const totalWeightKg = (targetQty * unitWeight) / 1000;
-    document.getElementById("orderDisplay").value =
-      `${state.selectedOrder.order_ref} | الهدف: ${targetQty} قطعة (${totalWeightKg.toFixed(2)} kg)`;
-    orderAlert.classList.add("d-none");
+  updateOrderUI();
+
+  if (state.selectedArticle && !state.selectedOrder) {
+    openCreateOrderModal();
   }
 
   recalculatePreview();
@@ -170,8 +247,12 @@ export function recalculatePreview() {
 export async function saveShiftSession(event) {
   event.preventDefault();
   try {
-    if (!state.selectedArticle || !state.selectedMachine || !state.selectedOrder) {
-      throw new Error("تأكد من اختيار القطعة وتوفر الآلة وأمر التصنيع (OF).");
+    if (!state.selectedArticle || !state.selectedMachine) {
+      throw new Error("تأكد من اختيار القطعة وتوفر الآلة.");
+    }
+    if (!state.selectedOrder) {
+      openCreateOrderModal();
+      throw new Error("يجب إنشاء أمر تصنيع (OF) وتحديد عدد القطع المطلوبة قبل حفظ الوردية.");
     }
 
     const operatorId = await ensureOperator(document.getElementById("operatorRefInput").value);
@@ -346,4 +427,5 @@ export async function loadMonthlyReport() {
       </tr>
     `;
   }).join("") || `<tr><td colspan="6" class="text-center text-muted">لا توجد بيانات لهذا الشهر.</td></tr>`;
-}
+    }
+                                                                              
