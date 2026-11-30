@@ -109,12 +109,22 @@ function updateOrderUI(preferredOrderId = null) {
   const articleId = state.selectedArticle ? Number(state.selectedArticle.id) : 0;
   const orderAlert = document.getElementById("orderAlert");
 
+// في دالة updateOrderUI داخل app.js:
   state.selectedOrder = (preferredOrderId
+    ? state.orders.find(o => Number(o.id) === Number(preferredOrderId) && o.status === "open")
+    : null
+  ) || state.orders.find(
+    o => Number(o.article_id) === articleId && o.status === "open"
+  ) || null;
+
+
+  
+ /* state.selectedOrder = (preferredOrderId
     ? state.orders.find(o => Number(o.id) === Number(preferredOrderId))
     : null
   ) || state.orders.find(
     o => Number(o.article_id) === articleId && o.status !== "completed" && o.status !== "closed"
-  ) || null;
+  ) || null;*/
 
   if (!articleId) {
     document.getElementById("orderDisplay").value = "";
