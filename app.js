@@ -300,8 +300,6 @@ function updateOrderUI(preferredOrderId = null) {
       <span>${msg}</span>
       <button type="button" id="openOrderModalBtn" class="btn btn-sm btn-primary">إنشاء أمر تصنيع جديد (OF)</button>
     `;
-    orderAlert.classList.remove("d-none");
-    document.getElementById("openOrderModalBtn").addEventListener("click", () => openCreateOrderModal(null));
   } else {
     const produced = state.producedByOrder[state.selectedOrder.id] || 0;
     const target = Number(state.selectedOrder.target_quantity || 0);
@@ -311,9 +309,23 @@ function updateOrderUI(preferredOrderId = null) {
 
     document.getElementById("orderDisplay").value =
       `${state.selectedOrder.order_ref} | الهدف: ${target} | المنتج: ${produced} | المتبقي: ${remaining} قطعة (${remWeightKg.toFixed(2)} kg)`;
-    orderAlert.classList.add("d-none");
+
+    orderAlert.className = "alert alert-secondary mt-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2";
+    orderAlert.innerHTML = `
+      <span>أمر التصنيع نشط ومفتوح (للمالكين فقط: يمكن تعديل العدد المستهدف عند الحاجة).</span>
+      <button type="button" id="editOrderTargetBtn" class="btn btn-sm btn-outline-dark">تعديل هدف الأمر (للمالك)</button>
+    `;
+    orderAlert.classList.remove("d-none");
+
+    document.getElementById("editOrderTargetBtn").addEventListener("click", () => {
+      openCreateOrderModal(state.selectedOrder);
+    });
   }
-}
+  
+    
+    orderAlert.classList.remove("d-none");
+    document.getElementById("openOrderModalBtn").addEventListener("click", () => openCreateOrderModal(null));
+  
 
 export function openCreateOrderModal(existingOrder = null) {
   if (!state.selectedArticle) {
