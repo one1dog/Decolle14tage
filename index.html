@@ -62,16 +62,11 @@
             <input type="text" id="cadenceDisplay" class="form-control" readonly />
           </div>
 
-                    <div class="col-12">
+          <div class="col-12">
             <label class="form-label">أمر التصنيع النشط (OF)</label>
-            <div class="input-group">
-              <input type="text" id="orderDisplay" class="form-control" readonly />
-              <button type="button" id="quickNewOrderBtn" class="btn btn-outline-primary" title="إنشاء أمر جديد">
-                + OF جديد
-              </button>
-            </div>
+            <input type="text" id="orderDisplay" class="form-control" readonly />
             <div id="orderAlert" class="d-none"></div>
-                    </div>
+          </div>
 
           <div class="col-md-6">
             <label class="form-label">الكمية الجيدة</label>
@@ -271,7 +266,6 @@
       saveShiftSession,
       createOrUpdateProductionOrder,
       addOperatorToList,
-      openCreateOrderModal,
       addStopRow,
       loadDailyReport,
       loadMonthlyReport
