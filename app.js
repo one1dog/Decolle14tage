@@ -203,7 +203,7 @@ function renderStopsList() {
     `<option value="${s.id}" data-excluded="${s.excluded_from_planned_time}">${s.stop_name}</option>`
   ).join("");
 
-  container.innerHTML = state.stopsDraft.map((item, idx) => `
+  container.innerHTML = state.stopsDraft.map((item) => `
     <div class="row g-2 align-items-center mb-2 stop-item" data-row-id="${item.id}">
       <div class="col-md-6">
         <select class="form-select stop-type-select" data-row-id="${item.id}">
@@ -215,8 +215,7 @@ function renderStopsList() {
                data-row-id="${item.id}" placeholder="المدة (دقائق)" value="${item.duration_minutes}" />
       </div>
       <div class="col-md-2">
-        <button type="button" class="btn btn-outline-danger w-100 remove-stop-btn" data-row-id="${item.id}"
-                ${state.stopsDraft.length === 1 && idx === 0 ? "" : ""}>حذف</button>
+        <button type="button" class="btn btn-outline-danger w-100 remove-stop-btn" data-row-id="${item.id}">حذف</button>
       </div>
     </div>
   `).join("");
@@ -259,7 +258,6 @@ function getActiveOrderForArticle(articleId, preferredOrderId = null) {
     }
   }
 
-  // البحث عن أمر مفتوح ولم يكتمل هدفه بعد (الأقدم أولاً للحفاظ على استمراريته حتى يكتمل)
   const openOrdersAsc = [...candidates]
     .filter(o => o.status === "open")
     .sort((a, b) => Number(a.id) - Number(b.id));
@@ -536,4 +534,6 @@ export async function saveShiftSession(event) {
     const unitLengthMm = Number(state.selectedArticle.piece_length_mm || 0);
     await sbPost("material_consumption", {
       session_id: sessionId,
-   
+      actual_weight_g: Number((totalQty * unitWeightG).toFixed(3)),
+      actual_length_mm: Number((totalQty * unitLengthMm).toFixed(3)),
+      recorded_at: new Date().to
