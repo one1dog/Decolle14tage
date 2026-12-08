@@ -247,7 +247,6 @@
             <label class="form-label">Publishable / anon Key</label>
             <input type="text" id="sbKeyInput" class="form-control" placeholder="sb_publishable_... أو eyJ..." />
           </div>
-          <div id="configStatusAlert" class="d-none mt-2"></div>
         </div>
         <div class="modal-footer">
           <button type="button" id="clearConfigBtn" class="btn btn-outline-danger">مسح الإعدادات</button>
@@ -280,44 +279,19 @@
     document.getElementById("sbUrlInput").value = AppConfig.url;
     document.getElementById("sbKeyInput").value = AppConfig.key;
 
-    const statusEl = document.getElementById("configStatusAlert");
-
     document.getElementById("saveConfigBtn").addEventListener("click", async () => {
-      const urlVal = document.getElementById("sbUrlInput").value;
-      const keyVal = document.getElementById("sbKeyInput").value;
-
-      try {
-        statusEl.className = "alert alert-info mt-2 mb-0";
-        statusEl.textContent = "جاري اختبار الاتصال بـ Supabase...";
-        statusEl.classList.remove("d-none");
-
-        if (typeof AppConfig.testConnection === "function") {
-          await AppConfig.testConnection(urlVal, keyVal);
-        }
-
-        AppConfig.save(urlVal, keyVal);
-        await loadInitialData();
-
-        statusEl.className = "alert alert-success mt-2 mb-0";
-        statusEl.textContent = "تم الاتصال وتحميل البيانات بنجاح.";
-        setTimeout(() => {
-          statusEl.classList.add("d-none");
-          bootstrap.Modal.getOrCreateInstance(document.getElementById("configModal")).hide();
-        }, 500);
-      } catch (err) {
-        statusEl.className = "alert alert-danger mt-2 mb-0";
-        statusEl.textContent = err.message || "تعذر الاتصال بـ Supabase.";
-        statusEl.classList.remove("d-none");
-      }
+      AppConfig.save(
+        document.getElementById("sbUrlInput").value,
+        document.getElementById("sbKeyInput").value
+      );
+      bootstrap.Modal.getInstance(document.getElementById("configModal")).hide();
+      await loadInitialData();
     });
 
     document.getElementById("clearConfigBtn").addEventListener("click", () => {
       AppConfig.clear();
       document.getElementById("sbUrlInput").value = "";
       document.getElementById("sbKeyInput").value = "";
-      statusEl.className = "alert alert-secondary mt-2 mb-0";
-      statusEl.textContent = "تم مسح إعدادات الاتصال المحلية.";
-      statusEl.classList.remove("d-none");
     });
 
     document.getElementById("articleSelect").addEventListener("change", () => onArticleChange({ autoOpenModal: true }));
@@ -334,16 +308,10 @@
     document.getElementById("loadMonthlyBtn").addEventListener("click", loadMonthlyReport);
 
     if (AppConfig.isConfigured()) {
-      loadInitialData().catch(err => {
-        statusEl.className = "alert alert-danger mt-2 mb-0";
-        statusEl.textContent = err.message;
-        statusEl.classList.remove("d-none");
-        new bootstrap.Modal(document.getElementById("configModal")).show();
-      });
+      loadInitialData().catch(err => alert(err.message));
     } else {
       new bootstrap.Modal(document.getElementById("configModal")).show();
     }
   </script>
 </body>
-                                                        </html>
-                                                        
+</html>
