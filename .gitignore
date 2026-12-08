@@ -1,24 +1,17 @@
-# ملفات البيئة والأسرار المحلية
 .env
 .env.*
 !.env.example
 local-env.js
 config.local.js
 secrets.json
-
-# ملفات النسخ الاحتياطية والبيانات الحساسة
 *.sql
 *.dump
 *.bak
 *.log
-
-# ملفات بيئات التطوير والمحررين
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# مجلدات التبعيات إن وُجدت لاحقاً
 node_modules/
 dist/
 build/
